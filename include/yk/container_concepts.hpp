@@ -750,6 +750,164 @@ concept checked_indexable_container = requires(X& a, X const& c, typename X::siz
   { c.at(n) } -> std::same_as<typename X::const_reference>;
 };
 
+namespace detail {
+
+// map and multimap have mapped_type; set and multiset do not.
+template<class X>
+concept has_mapped_type = requires { typename X::mapped_type; };
+
+// The member types of [associative.reqmts]: value_type is pair<const Key, T> for map and multimap and Key for set and
+// multiset; node_type is a node-handle whose public nested types are those of X; both comparison types are binary
+// predicates; and the iterators of a set are constant iterators.
+template<class X>
+concept associative_member_types =
+    requires(typename X::key_compare& comp, typename X::value_compare& value_comp, typename X::key_type const& k, typename X::value_type const& v) {
+      static_cast<bool>(comp(k, k));
+      static_cast<bool>(value_comp(v, v));
+    }
+    && ((has_mapped_type<X> && std::same_as<typename X::value_type, std::pair<typename X::key_type const, typename X::mapped_type>>)
+        || (!has_mapped_type<X> && std::same_as<typename X::value_type, typename X::key_type>))
+    && std::same_as<typename X::node_type::allocator_type, typename X::allocator_type>
+    && ((has_mapped_type<X> && std::same_as<typename X::node_type::key_type, typename X::key_type>
+         && std::same_as<typename X::node_type::mapped_type, typename X::mapped_type>)
+        || (!has_mapped_type<X> && std::same_as<typename X::node_type::value_type, typename X::value_type>))
+    && (has_mapped_type<X>
+        || (!std::indirectly_writable<typename X::iterator, typename X::value_type const&>
+            && !std::indirectly_writable<typename X::iterator, typename X::value_type&&>));
+
+// The constructors of [associative.reqmts], where c is a possibly const key_compare.
+template<class X>
+concept associative_constructors =
+    std::is_constructible_v<X, typename X::key_compare&> && std::is_constructible_v<X, typename X::key_compare const&> && iterator_constructible_container<X>
+    && iterator_constructible_container<X, typename X::key_compare&> && iterator_constructible_container<X, typename X::key_compare const&>
+    && initializer_list_constructible_container<X> && initializer_list_constructible_container<X, typename X::key_compare&>
+    && initializer_list_constructible_container<X, typename X::key_compare const&>
+#ifdef __cpp_lib_containers_ranges
+    && range_constructible_container<X> && range_constructible_container<X, typename X::key_compare&>
+    && range_constructible_container<X, typename X::key_compare const&>
+#endif
+    ;
+
+// The operations of [associative.reqmts] other than construction whose results do not depend on whether X supports unique
+// keys, where b is possibly const, t an lvalue or a const rvalue, rv a non-const rvalue, args each of those, and a2 of
+// type X.
+template<class X>
+concept associative_operations =
+    requires(X& a, X const& b, X& a2, typename X::const_iterator p, typename X::const_iterator q, typename X::const_iterator q1,
+             typename X::const_iterator q2, typename X::iterator r, typename X::value_type& t, typename X::value_type const& ct,
+             typename X::value_type&& rv, typename X::key_type& k, typename X::node_type&& nh, std::initializer_list<typename X::value_type> il,
+             cpp17_input_iterator_archetype<typename X::value_type> i, cpp17_input_iterator_archetype<typename X::value_type> j) {
+      { a = il } -> std::same_as<X&>;
+      { a.key_comp() } -> std::same_as<typename X::key_compare>;
+      { b.key_comp() } -> std::same_as<typename X::key_compare>;
+      { a.value_comp() } -> std::same_as<typename X::value_compare>;
+      { b.value_comp() } -> std::same_as<typename X::value_compare>;
+      { a.emplace_hint(p, t) } -> std::same_as<typename X::iterator>;
+      { a.emplace_hint(p, ct) } -> std::same_as<typename X::iterator>;
+      { a.emplace_hint(p, std::move(ct)) } -> std::same_as<typename X::iterator>;
+      { a.emplace_hint(p, std::move(rv)) } -> std::same_as<typename X::iterator>;
+      { a.insert(p, t) } -> std::same_as<typename X::iterator>;
+      { a.insert(p, ct) } -> std::same_as<typename X::iterator>;
+      { a.insert(p, std::move(ct)) } -> std::same_as<typename X::iterator>;
+      { a.insert(p, std::move(rv)) } -> std::same_as<typename X::iterator>;
+      { a.insert(i, j) } -> std::same_as<void>;
+#if YK_CONTAINER_CONCEPTS_CPLUSPLUS > 202002L
+      a.insert(il);
+#else
+      { a.insert(il) } -> std::same_as<void>;
+#endif
+      { a.insert(p, std::move(nh)) } -> std::same_as<typename X::iterator>;
+      { a.extract(k) } -> std::same_as<typename X::node_type>;
+      { a.extract(q) } -> std::same_as<typename X::node_type>;
+      { a.merge(a2) } -> std::same_as<void>;
+      { a.erase(k) } -> std::same_as<typename X::size_type>;
+      { a.erase(q) } -> std::same_as<typename X::iterator>;
+      { a.erase(r) } -> std::same_as<typename X::iterator>;
+      { a.erase(q1, q2) } -> std::same_as<typename X::iterator>;
+      { a.clear() } -> std::same_as<void>;
+      { a.find(k) } -> std::same_as<typename X::iterator>;
+      { b.find(k) } -> std::same_as<typename X::const_iterator>;
+      { a.count(k) } -> std::same_as<typename X::size_type>;
+      { b.count(k) } -> std::same_as<typename X::size_type>;
+      { a.contains(k) } -> std::same_as<bool>;
+      { b.contains(k) } -> std::same_as<bool>;
+      { a.lower_bound(k) } -> std::same_as<typename X::iterator>;
+      { b.lower_bound(k) } -> std::same_as<typename X::const_iterator>;
+      { a.upper_bound(k) } -> std::same_as<typename X::iterator>;
+      { b.upper_bound(k) } -> std::same_as<typename X::const_iterator>;
+      { a.equal_range(k) } -> std::same_as<std::pair<typename X::iterator, typename X::iterator>>;
+      { b.equal_range(k) } -> std::same_as<std::pair<typename X::const_iterator, typename X::const_iterator>>;
+    }
+#ifdef __cpp_lib_containers_ranges
+    && requires(X& a, input_range_archetype<typename X::value_type>& rg) {
+         { a.insert_range(rg) } -> std::same_as<void>;
+       }
+#endif
+    ;
+
+// The a_uniq rows of [associative.reqmts].
+template<class X>
+concept unique_key_operations =
+    requires(X& a, typename X::value_type& t, typename X::value_type const& ct, typename X::value_type&& rv, typename X::node_type&& nh) {
+      { a.emplace(t) } -> std::same_as<std::pair<typename X::iterator, bool>>;
+      { a.emplace(ct) } -> std::same_as<std::pair<typename X::iterator, bool>>;
+      { a.emplace(std::move(ct)) } -> std::same_as<std::pair<typename X::iterator, bool>>;
+      { a.emplace(std::move(rv)) } -> std::same_as<std::pair<typename X::iterator, bool>>;
+      { a.insert(t) } -> std::same_as<std::pair<typename X::iterator, bool>>;
+      { a.insert(ct) } -> std::same_as<std::pair<typename X::iterator, bool>>;
+      { a.insert(std::move(ct)) } -> std::same_as<std::pair<typename X::iterator, bool>>;
+      { a.insert(std::move(rv)) } -> std::same_as<std::pair<typename X::iterator, bool>>;
+      { a.insert(std::move(nh)) } -> std::same_as<typename X::insert_return_type>;
+    };
+
+// The a_eq rows of [associative.reqmts].
+template<class X>
+concept equivalent_key_operations =
+    requires(X& a, typename X::value_type& t, typename X::value_type const& ct, typename X::value_type&& rv, typename X::node_type&& nh) {
+      { a.emplace(t) } -> std::same_as<typename X::iterator>;
+      { a.emplace(ct) } -> std::same_as<typename X::iterator>;
+      { a.emplace(std::move(ct)) } -> std::same_as<typename X::iterator>;
+      { a.emplace(std::move(rv)) } -> std::same_as<typename X::iterator>;
+      { a.insert(t) } -> std::same_as<typename X::iterator>;
+      { a.insert(ct) } -> std::same_as<typename X::iterator>;
+      { a.insert(std::move(ct)) } -> std::same_as<typename X::iterator>;
+      { a.insert(std::move(rv)) } -> std::same_as<typename X::iterator>;
+      { a.insert(std::move(nh)) } -> std::same_as<typename X::iterator>;
+    };
+
+}  // namespace detail
+
+namespace lenient {
+
+template<class X>
+concept associative_container = allocator_aware_container<X> && (detail::cpp17_bidirectional_iteration<X> || detail::relaxed_bidirectional_iteration<X>)
+                                && detail::associative_member_types<X> && detail::associative_constructors<X> && detail::associative_operations<X>
+                                && (detail::unique_key_operations<X> || detail::equivalent_key_operations<X>);
+
+template<class X>
+concept unique_key_associative_container = associative_container<X> && detail::unique_key_operations<X>;
+
+template<class X>
+concept equivalent_key_associative_container = associative_container<X> && detail::equivalent_key_operations<X>;
+
+}  // namespace lenient
+
+inline namespace strict {
+
+// [associative.reqmts], with keys of key_type.
+template<class X>
+concept associative_container = lenient::associative_container<X> && allocator_aware_container<X> && detail::cpp17_bidirectional_iteration<X>;
+
+// An associative container that supports unique keys, such as set and map.
+template<class X>
+concept unique_key_associative_container = lenient::unique_key_associative_container<X> && associative_container<X>;
+
+// An associative container that supports equivalent keys, such as multiset and multimap.
+template<class X>
+concept equivalent_key_associative_container = lenient::equivalent_key_associative_container<X> && associative_container<X>;
+
+}  // namespace strict
+
 }  // namespace yk::container_concepts
 
 #endif  // YK_CONTAINER_CONCEPTS_HPP
