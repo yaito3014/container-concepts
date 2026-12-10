@@ -333,6 +333,147 @@ concept container = lenient::container<X> && iterable_container<X>;
 
 }  // namespace strict
 
+namespace lenient {
+
+template<class X>
+concept contiguous_container = container<X> && std::contiguous_iterator<typename X::iterator> && std::contiguous_iterator<typename X::const_iterator>;
+
+}  // namespace lenient
+
+inline namespace strict {
+
+// The contiguous container of [container.reqmts].
+template<class X>
+concept contiguous_container = lenient::contiguous_container<X> && container<X> && cpp17_random_access_iterator<typename X::iterator>
+                               && cpp17_random_access_iterator<typename X::const_iterator>;
+
+}  // namespace strict
+
+namespace detail {
+
+// The member types and members of [container.rev.reqmts], apart from the iterator category.
+template<class X>
+concept reverse_iteration_members =
+    std::same_as<typename X::reverse_iterator, std::reverse_iterator<typename X::iterator>>
+    && std::same_as<typename X::const_reverse_iterator, std::reverse_iterator<typename X::const_iterator>> && requires(X& a, X const& c) {
+         { a.rbegin() } -> std::same_as<typename X::reverse_iterator>;
+         { a.rend() } -> std::same_as<typename X::reverse_iterator>;
+         { c.rbegin() } -> std::same_as<typename X::const_reverse_iterator>;
+         { c.rend() } -> std::same_as<typename X::const_reverse_iterator>;
+         { a.crbegin() } -> std::same_as<typename X::const_reverse_iterator>;
+         { a.crend() } -> std::same_as<typename X::const_reverse_iterator>;
+         { c.crbegin() } -> std::same_as<typename X::const_reverse_iterator>;
+         { c.crend() } -> std::same_as<typename X::const_reverse_iterator>;
+       };
+
+// Single atomic constraints, for the reason given at strict_iteration.
+
+template<class X>
+concept cpp17_bidirectional_iteration = requires { requires cpp17_bidirectional_iterator<typename X::iterator>; };
+
+template<class X>
+concept relaxed_bidirectional_iteration = requires { requires std::bidirectional_iterator<typename X::iterator>; };
+
+}  // namespace detail
+
+namespace lenient {
+
+template<class X>
+concept reversible_container =
+    container<X> && (detail::cpp17_bidirectional_iteration<X> || detail::relaxed_bidirectional_iteration<X>) && detail::reverse_iteration_members<X>;
+
+}  // namespace lenient
+
+inline namespace strict {
+
+// [container.rev.reqmts], whose category requirement names the iterator type alone.
+template<class X>
+concept reversible_container = lenient::reversible_container<X> && container<X> && detail::cpp17_bidirectional_iteration<X>;
+
+}  // namespace strict
+
+namespace detail {
+
+// The exposition-only boolean-testable of [concept.booleantestable].
+
+template<class T>
+concept boolean_testable_impl = std::convertible_to<T, bool>;
+
+template<class T>
+concept boolean_testable = boolean_testable_impl<T> && requires(T&& t) {
+  { !std::forward<T>(t) } -> boolean_testable_impl;
+};
+
+// The exposition-only synth-three-way and synth-three-way-result of [expos.only.entity].
+
+struct synth_three_way_fn {
+  template<class T, class U>
+  constexpr auto operator()(T const& t, U const& u) const
+    requires requires {
+      { t < u } -> boolean_testable;
+      { u < t } -> boolean_testable;
+    }
+  {
+    if constexpr (std::three_way_comparable_with<T, U>) {
+      return t <=> u;
+    } else {
+      if (t < u) return std::weak_ordering::less;
+      if (u < t) return std::weak_ordering::greater;
+      return std::weak_ordering::equivalent;
+    }
+  }
+};
+
+inline constexpr synth_three_way_fn synth_three_way{};
+
+template<class T, class U = T>
+using synth_three_way_result = decltype(synth_three_way(std::declval<T&>(), std::declval<U&>()));
+
+}  // namespace detail
+
+// a <=> b of [container.opt.reqmts], which needs only value_type. C++20 lets a and b both be possibly const; C++23 makes
+// a non-const.
+template<class X>
+concept three_way_comparable_container = requires(X& a, X const& c) {
+  { a <=> a } -> std::same_as<detail::synth_three_way_result<typename X::value_type>>;
+  { a <=> c } -> std::same_as<detail::synth_three_way_result<typename X::value_type>>;
+#if YK_CONTAINER_CONCEPTS_CPLUSPLUS <= 202002L
+  { c <=> a } -> std::same_as<detail::synth_three_way_result<typename X::value_type>>;
+  { c <=> c } -> std::same_as<detail::synth_three_way_result<typename X::value_type>>;
+#endif
+};
+
+namespace detail {
+
+// The members of [container.alloc.reqmts] that the container requirements do not already state, where t is a possibly
+// const lvalue or a const rvalue, rv a non-const rvalue and m a non-const lvalue of the allocator type.
+template<class X>
+concept allocator_aware_members = std::same_as<typename X::allocator_type::value_type, typename X::value_type> && requires(X const& c) {
+  { c.get_allocator() } -> std::same_as<typename X::allocator_type>;
+  requires std::is_constructible_v<X, typename X::allocator_type&>;
+  requires std::is_constructible_v<X, X&, typename X::allocator_type&>;
+  requires std::is_constructible_v<X, X const&, typename X::allocator_type&>;
+  requires std::is_constructible_v<X, X const, typename X::allocator_type&>;
+  requires std::is_constructible_v<X, X, typename X::allocator_type&>;
+};
+
+}  // namespace detail
+
+namespace lenient {
+
+template<class X>
+concept allocator_aware_container = container<X> && detail::allocator_aware_members<X>;
+
+}  // namespace lenient
+
+inline namespace strict {
+
+// [container.alloc.reqmts].
+template<class X>
+concept allocator_aware_container = lenient::allocator_aware_container<X> && container<X>;
+
+}  // namespace strict
+
 namespace detail {
 
 // A Cpp17 input iterator and no more. [sequence.reqmts] lets i and j be any Cpp17 input iterators whose elements are
