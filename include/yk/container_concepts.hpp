@@ -479,6 +479,136 @@ concept sequence_container = lenient::sequence_container<X> && container<X>;
 
 }  // namespace strict
 
+// The optional operations of [sequence.reqmts], which some sequence containers provide and others do not. Each needs only
+// the member types it names.
+
+// a.front().
+template<class X>
+concept front_accessible_container = requires(X& a, X const& c) {
+  { a.front() } -> std::same_as<typename X::reference>;
+  { c.front() } -> std::same_as<typename X::const_reference>;
+};
+
+// a.back().
+template<class X>
+concept back_accessible_container = requires(X& a, X const& c) {
+  { a.back() } -> std::same_as<typename X::reference>;
+  { c.back() } -> std::same_as<typename X::const_reference>;
+};
+
+// a.emplace_front(args), where args is an lvalue, a const rvalue or a non-const rvalue.
+template<class X>
+concept front_emplaceable_container = requires(X& a, typename X::value_type& t, typename X::value_type const& ct, typename X::value_type&& rv) {
+  { a.emplace_front(t) } -> std::same_as<typename X::reference>;
+  { a.emplace_front(ct) } -> std::same_as<typename X::reference>;
+  { a.emplace_front(std::move(ct)) } -> std::same_as<typename X::reference>;
+  { a.emplace_front(std::move(rv)) } -> std::same_as<typename X::reference>;
+};
+
+// a.emplace_back(args), where args is an lvalue, a const rvalue or a non-const rvalue.
+template<class X>
+concept back_emplaceable_container = requires(X& a, typename X::value_type& t, typename X::value_type const& ct, typename X::value_type&& rv) {
+  { a.emplace_back(t) } -> std::same_as<typename X::reference>;
+  { a.emplace_back(ct) } -> std::same_as<typename X::reference>;
+  { a.emplace_back(std::move(ct)) } -> std::same_as<typename X::reference>;
+  { a.emplace_back(std::move(rv)) } -> std::same_as<typename X::reference>;
+};
+
+// a.push_front(t) and a.push_front(rv).
+template<class X>
+concept front_pushable_container = requires(X& a, typename X::value_type& t, typename X::value_type const& ct, typename X::value_type&& rv) {
+  { a.push_front(t) } -> std::same_as<void>;
+  { a.push_front(ct) } -> std::same_as<void>;
+  { a.push_front(std::move(ct)) } -> std::same_as<void>;
+  { a.push_front(std::move(rv)) } -> std::same_as<void>;
+};
+
+namespace detail {
+
+template<class R, class X>
+concept void_or_reference = std::same_as<R, void> || std::same_as<R, typename X::reference>;
+
+// C++26 states the result of a.push_back(t) as void, yet lists inplace_vector as providing it, whose push_back returns
+// reference ([inplace.vector.overview]). P0843R14, which added inplace_vector, had LEWG approve reference, so either is
+// accepted from C++26.
+template<class R, class X>
+concept stated_push_back_result =
+#if YK_CONTAINER_CONCEPTS_CPLUSPLUS > 202302L
+    void_or_reference<R, X>;
+#else
+    std::same_as<R, void>;
+#endif
+
+template<class X>
+concept stated_push_back_results = requires(X& a, typename X::value_type& t, typename X::value_type const& ct, typename X::value_type&& rv) {
+  { a.push_back(t) } -> stated_push_back_result<X>;
+  { a.push_back(ct) } -> stated_push_back_result<X>;
+  { a.push_back(std::move(ct)) } -> stated_push_back_result<X>;
+  { a.push_back(std::move(rv)) } -> stated_push_back_result<X>;
+};
+
+}  // namespace detail
+
+namespace lenient {
+
+// a.push_back(t) and a.push_back(rv), which may also yield reference in every standard, as P0843R14 approved for
+// inplace_vector.
+template<class X>
+concept back_pushable_container = requires(X& a, typename X::value_type& t, typename X::value_type const& ct, typename X::value_type&& rv) {
+  { a.push_back(t) } -> detail::void_or_reference<X>;
+  { a.push_back(ct) } -> detail::void_or_reference<X>;
+  { a.push_back(std::move(ct)) } -> detail::void_or_reference<X>;
+  { a.push_back(std::move(rv)) } -> detail::void_or_reference<X>;
+};
+
+}  // namespace lenient
+
+inline namespace strict {
+
+// a.push_back(t) and a.push_back(rv).
+template<class X>
+concept back_pushable_container = lenient::back_pushable_container<X> && detail::stated_push_back_results<X>;
+
+}  // namespace strict
+
+// a.prepend_range(rg), for any container-compatible-range rg.
+template<class X>
+concept range_prependable_container = requires(X& a, detail::input_range_archetype<typename X::value_type>& rg) {
+  { a.prepend_range(rg) } -> std::same_as<void>;
+};
+
+// a.append_range(rg), for any container-compatible-range rg.
+template<class X>
+concept range_appendable_container = requires(X& a, detail::input_range_archetype<typename X::value_type>& rg) {
+  { a.append_range(rg) } -> std::same_as<void>;
+};
+
+// a.pop_front().
+template<class X>
+concept front_poppable_container = requires(X& a) {
+  { a.pop_front() } -> std::same_as<void>;
+};
+
+// a.pop_back().
+template<class X>
+concept back_poppable_container = requires(X& a) {
+  { a.pop_back() } -> std::same_as<void>;
+};
+
+// a[n].
+template<class X>
+concept indexable_container = requires(X& a, X const& c, typename X::size_type n) {
+  { a[n] } -> std::same_as<typename X::reference>;
+  { c[n] } -> std::same_as<typename X::const_reference>;
+};
+
+// a.at(n).
+template<class X>
+concept checked_indexable_container = requires(X& a, X const& c, typename X::size_type n) {
+  { a.at(n) } -> std::same_as<typename X::reference>;
+  { c.at(n) } -> std::same_as<typename X::const_reference>;
+};
+
 }  // namespace yk::container_concepts
 
 #endif  // YK_CONTAINER_CONCEPTS_HPP
