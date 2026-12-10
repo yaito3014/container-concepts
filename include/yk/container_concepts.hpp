@@ -884,6 +884,12 @@ concept associative_container = allocator_aware_container<X> && (detail::cpp17_b
                                 && detail::associative_member_types<X> && detail::associative_constructors<X> && detail::associative_operations<X>
                                 && (detail::unique_key_operations<X> || detail::equivalent_key_operations<X>);
 
+template<class X>
+concept unique_key_associative_container = associative_container<X> && detail::unique_key_operations<X>;
+
+template<class X>
+concept equivalent_key_associative_container = associative_container<X> && detail::equivalent_key_operations<X>;
+
 }  // namespace lenient
 
 inline namespace strict {
@@ -891,6 +897,14 @@ inline namespace strict {
 // [associative.reqmts], with keys of key_type.
 template<class X>
 concept associative_container = lenient::associative_container<X> && allocator_aware_container<X> && detail::cpp17_bidirectional_iteration<X>;
+
+// An associative container that supports unique keys, such as set and map.
+template<class X>
+concept unique_key_associative_container = lenient::unique_key_associative_container<X> && associative_container<X>;
+
+// An associative container that supports equivalent keys, such as multiset and multimap.
+template<class X>
+concept equivalent_key_associative_container = lenient::equivalent_key_associative_container<X> && associative_container<X>;
 
 }  // namespace strict
 

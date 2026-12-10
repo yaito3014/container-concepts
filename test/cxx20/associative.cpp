@@ -542,6 +542,48 @@ constexpr int pick()
   return 2;
 }
 
+template<cc::associative_container X>
+constexpr int pick_keys()
+{
+  return 1;
+}
+
+template<cc::unique_key_associative_container X>
+constexpr int pick_keys()
+{
+  return 2;
+}
+
+template<cc::equivalent_key_associative_container X>
+constexpr int pick_keys()
+{
+  return 3;
+}
+
+template<cc::lenient::unique_key_associative_container X>
+constexpr int pick_unique()
+{
+  return 1;
+}
+
+template<cc::unique_key_associative_container X>
+constexpr int pick_unique()
+{
+  return 2;
+}
+
+template<cc::lenient::equivalent_key_associative_container X>
+constexpr int pick_equivalent()
+{
+  return 1;
+}
+
+template<cc::equivalent_key_associative_container X>
+constexpr int pick_equivalent()
+{
+  return 2;
+}
+
 }  // namespace yk_container_concepts_test::associative
 
 using namespace yk_container_concepts_test::associative;
@@ -729,4 +771,53 @@ TEST_CASE("the strict associative_container subsumes the lenient one")
 {
   STATIC_REQUIRE(pick<minimal_map<>>() == 2);
   STATIC_REQUIRE(pick<minimal_map<bidirectional_concept_iterators>>() == 1);
+}
+
+TEST_CASE("unique_key_associative_container and equivalent_key_associative_container")
+{
+  STATIC_REQUIRE(cc::unique_key_associative_container<minimal_set<>>);
+  STATIC_REQUIRE(cc::unique_key_associative_container<minimal_map<>>);
+  STATIC_REQUIRE(!cc::lenient::unique_key_associative_container<minimal_multiset<>>);
+  STATIC_REQUIRE(!cc::lenient::unique_key_associative_container<minimal_multimap<>>);
+
+  STATIC_REQUIRE(cc::equivalent_key_associative_container<minimal_multiset<>>);
+  STATIC_REQUIRE(cc::equivalent_key_associative_container<minimal_multimap<>>);
+  STATIC_REQUIRE(!cc::lenient::equivalent_key_associative_container<minimal_set<>>);
+  STATIC_REQUIRE(!cc::lenient::equivalent_key_associative_container<minimal_map<>>);
+
+  // Each needs the rest of the associative container requirements too.
+  STATIC_REQUIRE(!cc::lenient::unique_key_associative_container<minimal_map<clear_returns_bool>>);
+  STATIC_REQUIRE(!cc::lenient::equivalent_key_associative_container<minimal_multimap<clear_returns_bool>>);
+
+  STATIC_REQUIRE(cc::lenient::unique_key_associative_container<minimal_map<bidirectional_concept_iterators>>);
+  STATIC_REQUIRE(!cc::unique_key_associative_container<minimal_map<bidirectional_concept_iterators>>);
+  STATIC_REQUIRE(cc::lenient::equivalent_key_associative_container<minimal_multimap<bidirectional_concept_iterators>>);
+  STATIC_REQUIRE(!cc::equivalent_key_associative_container<minimal_multimap<bidirectional_concept_iterators>>);
+
+  STATIC_REQUIRE(cc::unique_key_associative_container<minimal_map<>> == cc::strict::unique_key_associative_container<minimal_map<>>);
+  STATIC_REQUIRE(cc::equivalent_key_associative_container<minimal_multimap<>> == cc::strict::equivalent_key_associative_container<minimal_multimap<>>);
+}
+
+TEST_CASE("the standard associative containers and the kinds of keys")
+{
+  STATIC_REQUIRE(cc::unique_key_associative_container<std::set<int>>);
+  STATIC_REQUIRE(cc::unique_key_associative_container<std::map<int, int>>);
+  STATIC_REQUIRE(!cc::lenient::unique_key_associative_container<std::multiset<int>>);
+  STATIC_REQUIRE(!cc::lenient::unique_key_associative_container<std::multimap<int, int>>);
+
+  STATIC_REQUIRE(cc::equivalent_key_associative_container<std::multiset<int>>);
+  STATIC_REQUIRE(cc::equivalent_key_associative_container<std::multimap<int, int>>);
+  STATIC_REQUIRE(!cc::lenient::equivalent_key_associative_container<std::set<int>>);
+  STATIC_REQUIRE(!cc::lenient::equivalent_key_associative_container<std::map<int, int>>);
+}
+
+TEST_CASE("the kinds of keys refine associative_container")
+{
+  STATIC_REQUIRE(pick_keys<std::set<int>>() == 2);
+  STATIC_REQUIRE(pick_keys<std::multimap<int, int>>() == 3);
+
+  STATIC_REQUIRE(pick_unique<minimal_map<>>() == 2);
+  STATIC_REQUIRE(pick_unique<minimal_map<bidirectional_concept_iterators>>() == 1);
+  STATIC_REQUIRE(pick_equivalent<minimal_multimap<>>() == 2);
+  STATIC_REQUIRE(pick_equivalent<minimal_multimap<bidirectional_concept_iterators>>() == 1);
 }
