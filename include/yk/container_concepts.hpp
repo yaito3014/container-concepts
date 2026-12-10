@@ -335,6 +335,49 @@ concept container = lenient::container<X> && iterable_container<X>;
 
 namespace detail {
 
+// The member types and members of [container.rev.reqmts], apart from the iterator category.
+template<class X>
+concept reverse_iteration_members =
+    std::same_as<typename X::reverse_iterator, std::reverse_iterator<typename X::iterator>>
+    && std::same_as<typename X::const_reverse_iterator, std::reverse_iterator<typename X::const_iterator>> && requires(X& a, X const& c) {
+         { a.rbegin() } -> std::same_as<typename X::reverse_iterator>;
+         { a.rend() } -> std::same_as<typename X::reverse_iterator>;
+         { c.rbegin() } -> std::same_as<typename X::const_reverse_iterator>;
+         { c.rend() } -> std::same_as<typename X::const_reverse_iterator>;
+         { a.crbegin() } -> std::same_as<typename X::const_reverse_iterator>;
+         { a.crend() } -> std::same_as<typename X::const_reverse_iterator>;
+         { c.crbegin() } -> std::same_as<typename X::const_reverse_iterator>;
+         { c.crend() } -> std::same_as<typename X::const_reverse_iterator>;
+       };
+
+// Single atomic constraints, for the reason given at strict_iteration.
+
+template<class X>
+concept cpp17_bidirectional_iteration = requires { requires cpp17_bidirectional_iterator<typename X::iterator>; };
+
+template<class X>
+concept relaxed_bidirectional_iteration = requires { requires std::bidirectional_iterator<typename X::iterator>; };
+
+}  // namespace detail
+
+namespace lenient {
+
+template<class X>
+concept reversible_container =
+    container<X> && (detail::cpp17_bidirectional_iteration<X> || detail::relaxed_bidirectional_iteration<X>) && detail::reverse_iteration_members<X>;
+
+}  // namespace lenient
+
+inline namespace strict {
+
+// [container.rev.reqmts], whose category requirement names the iterator type alone.
+template<class X>
+concept reversible_container = lenient::reversible_container<X> && container<X> && detail::cpp17_bidirectional_iteration<X>;
+
+}  // namespace strict
+
+namespace detail {
+
 // A Cpp17 input iterator and no more. [sequence.reqmts] lets i and j be any Cpp17 input iterators whose elements are
 // implicitly convertible to value_type; a prvalue of T converts to T whether or not T can be copied or moved.
 template<class T>
