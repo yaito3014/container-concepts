@@ -525,27 +525,51 @@ concept front_pushable_container = requires(X& a, typename X::value_type& t, typ
 
 namespace detail {
 
+template<class R, class X>
+concept void_or_reference = std::same_as<R, void> || std::same_as<R, typename X::reference>;
+
 // C++26 states the result of a.push_back(t) as void, yet lists inplace_vector as providing it, whose push_back returns
 // reference ([inplace.vector.overview]). P0843R14, which added inplace_vector, had LEWG approve reference, so either is
 // accepted from C++26.
 template<class R, class X>
-concept push_back_result =
+concept stated_push_back_result =
 #if YK_CONTAINER_CONCEPTS_CPLUSPLUS > 202302L
-    std::same_as<R, void> || std::same_as<R, typename X::reference>;
+    void_or_reference<R, X>;
 #else
     std::same_as<R, void>;
 #endif
 
+template<class X>
+concept stated_push_back_results = requires(X& a, typename X::value_type& t, typename X::value_type const& ct, typename X::value_type&& rv) {
+  { a.push_back(t) } -> stated_push_back_result<X>;
+  { a.push_back(ct) } -> stated_push_back_result<X>;
+  { a.push_back(std::move(ct)) } -> stated_push_back_result<X>;
+  { a.push_back(std::move(rv)) } -> stated_push_back_result<X>;
+};
+
 }  // namespace detail
+
+namespace lenient {
+
+// a.push_back(t) and a.push_back(rv), which may also yield reference in every standard, as P0843R14 approved for
+// inplace_vector.
+template<class X>
+concept back_pushable_container = requires(X& a, typename X::value_type& t, typename X::value_type const& ct, typename X::value_type&& rv) {
+  { a.push_back(t) } -> detail::void_or_reference<X>;
+  { a.push_back(ct) } -> detail::void_or_reference<X>;
+  { a.push_back(std::move(ct)) } -> detail::void_or_reference<X>;
+  { a.push_back(std::move(rv)) } -> detail::void_or_reference<X>;
+};
+
+}  // namespace lenient
+
+inline namespace strict {
 
 // a.push_back(t) and a.push_back(rv).
 template<class X>
-concept back_pushable_container = requires(X& a, typename X::value_type& t, typename X::value_type const& ct, typename X::value_type&& rv) {
-  { a.push_back(t) } -> detail::push_back_result<X>;
-  { a.push_back(ct) } -> detail::push_back_result<X>;
-  { a.push_back(std::move(ct)) } -> detail::push_back_result<X>;
-  { a.push_back(std::move(rv)) } -> detail::push_back_result<X>;
-};
+concept back_pushable_container = lenient::back_pushable_container<X> && detail::stated_push_back_results<X>;
+
+}  // namespace strict
 
 // a.prepend_range(rg), for any container-compatible-range rg.
 template<class X>

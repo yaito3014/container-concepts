@@ -132,6 +132,18 @@ struct sequence_operations {
   result_unless<Flaws, const_at_returns_reference, T const&, T&> at(size_type) const;
 };
 
+template<cc::lenient::back_pushable_container X>
+constexpr int pick_back_pushable()
+{
+  return 1;
+}
+
+template<cc::back_pushable_container X>
+constexpr int pick_back_pushable()
+{
+  return 2;
+}
+
 }  // namespace yk_container_concepts_test::optional_operations
 
 using namespace yk_container_concepts_test::optional_operations;
@@ -244,6 +256,31 @@ TEST_CASE("back_pushable_container")
   // C++26 lists inplace_vector, whose push_back returns reference, as providing a.push_back(t), whose result it states as
   // void.
   STATIC_REQUIRE(cc::back_pushable_container<sequence_operations<int, push_back_returns_reference>> == cxx26_wording);
+  STATIC_REQUIRE(cc::back_pushable_container<std::vector<int>> == cc::strict::back_pushable_container<std::vector<int>>);
+}
+
+TEST_CASE("lenient::back_pushable_container")
+{
+  // A reference result, as P0843R14 approved for inplace_vector, in every standard.
+  STATIC_REQUIRE(cc::lenient::back_pushable_container<sequence_operations<int, push_back_returns_reference>>);
+
+  STATIC_REQUIRE(cc::lenient::back_pushable_container<std::string>);
+  STATIC_REQUIRE(cc::lenient::back_pushable_container<std::deque<int>>);
+  STATIC_REQUIRE(cc::lenient::back_pushable_container<std::list<int>>);
+  STATIC_REQUIRE(cc::lenient::back_pushable_container<std::vector<int>>);
+  STATIC_REQUIRE(cc::lenient::back_pushable_container<std::vector<bool>>);
+  STATIC_REQUIRE(!cc::lenient::back_pushable_container<std::forward_list<int>>);
+  STATIC_REQUIRE(!cc::lenient::back_pushable_container<std::array<int, 3>>);
+
+  STATIC_REQUIRE(!cc::lenient::back_pushable_container<sequence_operations<int, push_back_returns_bool>>);
+  STATIC_REQUIRE(!cc::lenient::back_pushable_container<sequence_operations<int, push_back_without_copy>>);
+  STATIC_REQUIRE(!cc::lenient::back_pushable_container<sequence_operations<int, push_back_without_move>>);
+}
+
+TEST_CASE("the strict back_pushable_container subsumes the lenient one")
+{
+  STATIC_REQUIRE(pick_back_pushable<std::vector<int>>() == 2);
+  STATIC_REQUIRE(pick_back_pushable<sequence_operations<int, push_back_returns_reference>>() == (cxx26_wording ? 2 : 1));
 }
 
 TEST_CASE("range_prependable_container")
@@ -331,6 +368,7 @@ TEST_CASE("inplace_vector and the optional operations")
   STATIC_REQUIRE(cc::back_accessible_container<X>);
   STATIC_REQUIRE(cc::back_emplaceable_container<X>);
   STATIC_REQUIRE(cc::back_pushable_container<X>);
+  STATIC_REQUIRE(cc::lenient::back_pushable_container<X>);
   STATIC_REQUIRE(cc::range_appendable_container<X>);
   STATIC_REQUIRE(cc::back_poppable_container<X>);
   STATIC_REQUIRE(cc::indexable_container<X>);
