@@ -333,6 +333,22 @@ concept container = lenient::container<X> && iterable_container<X>;
 
 }  // namespace strict
 
+namespace lenient {
+
+template<class X>
+concept contiguous_container = container<X> && std::contiguous_iterator<typename X::iterator> && std::contiguous_iterator<typename X::const_iterator>;
+
+}  // namespace lenient
+
+inline namespace strict {
+
+// The contiguous container of [container.reqmts].
+template<class X>
+concept contiguous_container = lenient::contiguous_container<X> && container<X> && cpp17_random_access_iterator<typename X::iterator>
+                               && cpp17_random_access_iterator<typename X::const_iterator>;
+
+}  // namespace strict
+
 namespace detail {
 
 // The member types and members of [container.rev.reqmts], apart from the iterator category.
