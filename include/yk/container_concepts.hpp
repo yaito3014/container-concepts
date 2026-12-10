@@ -3,10 +3,14 @@
 
 #include <compare>
 #include <concepts>
+#include <cstddef>
+#include <initializer_list>
 #include <iterator>
 #include <limits>
+#include <ranges>
 #include <type_traits>
 #include <utility>
+#include <version>
 
 // The standard in use. MSVC keeps __cplusplus at 199711L unless /Zc:__cplusplus is given, so it is read from _MSVC_LANG there.
 #if defined(_MSVC_LANG) && _MSVC_LANG > __cplusplus
@@ -328,6 +332,81 @@ template<class X>
 concept container = lenient::container<X> && iterable_container<X>;
 
 }  // namespace strict
+
+namespace detail {
+
+// A Cpp17 input iterator and no more. [sequence.reqmts] lets i and j be any Cpp17 input iterators whose elements are
+// implicitly convertible to value_type; a prvalue of T converts to T whether or not T can be copied or moved.
+template<class T>
+struct cpp17_input_iterator_archetype {
+  using iterator_category = std::input_iterator_tag;
+  using value_type = T;
+  using difference_type = std::ptrdiff_t;
+  using pointer = void;
+  using reference = T;
+
+  reference operator*() const;
+  cpp17_input_iterator_archetype& operator++();
+  cpp17_input_iterator_archetype operator++(int);
+  bool operator==(cpp17_input_iterator_archetype const&) const;
+};
+
+// An input range and no more, with a move-only iterator and a sentinel of another type. [sequence.reqmts] lets rg be any
+// container-compatible-range<T>, whose elements are prvalues of T for the same reason as above.
+template<class T>
+struct input_range_archetype {
+  struct iterator {
+    using iterator_concept = std::input_iterator_tag;
+    using value_type = T;
+    using difference_type = std::ptrdiff_t;
+
+    iterator(iterator&&);
+    iterator& operator=(iterator&&);
+
+    T operator*() const;
+    iterator& operator++();
+    void operator++(int);
+  };
+
+  struct sentinel {
+    bool operator==(iterator const&) const;
+  };
+
+  iterator begin();
+  sentinel end();
+};
+
+}  // namespace detail
+
+// The constructors of [sequence.reqmts], which do not depend on how iterators and references are checked. Args are
+// arguments that follow the ones the requirements name, such as an allocator: fill_constructible_container<X, Args...>
+// checks X(n, t, args...).
+
+// X u(n, t);, where t is an lvalue or a const rvalue.
+template<class X, class... Args>
+concept fill_constructible_container = requires(typename X::size_type n, typename X::value_type& t, typename X::value_type const& ct, Args&&... args) {
+  X(n, t, std::forward<Args>(args)...);
+  X(n, ct, std::forward<Args>(args)...);
+  X(n, std::move(ct), std::forward<Args>(args)...);
+};
+
+// X u(i, j);, for any Cpp17 input iterators i and j.
+template<class X, class... Args>
+concept iterator_constructible_container = requires(
+    detail::cpp17_input_iterator_archetype<typename X::value_type> i, detail::cpp17_input_iterator_archetype<typename X::value_type> j, Args&&... args
+) { X(i, j, std::forward<Args>(args)...); };
+
+// X(il).
+template<class X, class... Args>
+concept initializer_list_constructible_container =
+    requires(std::initializer_list<typename X::value_type> il, Args&&... args) { X(il, std::forward<Args>(args)...); };
+
+#ifdef __cpp_lib_containers_ranges
+// X(from_range, rg), for any container-compatible-range rg.
+template<class X, class... Args>
+concept range_constructible_container =
+    requires(detail::input_range_archetype<typename X::value_type>& rg, Args&&... args) { X(std::from_range, rg, std::forward<Args>(args)...); };
+#endif
 
 }  // namespace yk::container_concepts
 
