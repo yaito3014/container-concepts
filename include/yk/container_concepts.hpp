@@ -394,6 +394,57 @@ concept reversible_container = lenient::reversible_container<X> && container<X> 
 
 namespace detail {
 
+// The exposition-only boolean-testable of [concept.booleantestable].
+
+template<class T>
+concept boolean_testable_impl = std::convertible_to<T, bool>;
+
+template<class T>
+concept boolean_testable = boolean_testable_impl<T> && requires(T&& t) {
+  { !std::forward<T>(t) } -> boolean_testable_impl;
+};
+
+// The exposition-only synth-three-way and synth-three-way-result of [expos.only.entity].
+
+struct synth_three_way_fn {
+  template<class T, class U>
+  constexpr auto operator()(T const& t, U const& u) const
+    requires requires {
+      { t < u } -> boolean_testable;
+      { u < t } -> boolean_testable;
+    }
+  {
+    if constexpr (std::three_way_comparable_with<T, U>) {
+      return t <=> u;
+    } else {
+      if (t < u) return std::weak_ordering::less;
+      if (u < t) return std::weak_ordering::greater;
+      return std::weak_ordering::equivalent;
+    }
+  }
+};
+
+inline constexpr synth_three_way_fn synth_three_way{};
+
+template<class T, class U = T>
+using synth_three_way_result = decltype(synth_three_way(std::declval<T&>(), std::declval<U&>()));
+
+}  // namespace detail
+
+// a <=> b of [container.opt.reqmts], which needs only value_type. C++20 lets a and b both be possibly const; C++23 makes
+// a non-const.
+template<class X>
+concept three_way_comparable_container = requires(X& a, X const& c) {
+  { a <=> a } -> std::same_as<detail::synth_three_way_result<typename X::value_type>>;
+  { a <=> c } -> std::same_as<detail::synth_three_way_result<typename X::value_type>>;
+#if YK_CONTAINER_CONCEPTS_CPLUSPLUS <= 202002L
+  { c <=> a } -> std::same_as<detail::synth_three_way_result<typename X::value_type>>;
+  { c <=> c } -> std::same_as<detail::synth_three_way_result<typename X::value_type>>;
+#endif
+};
+
+namespace detail {
+
 // The members of [container.alloc.reqmts] that the container requirements do not already state, where t is a possibly
 // const lvalue or a const rvalue, rv a non-const rvalue and m a non-const lvalue of the allocator type.
 template<class X>
