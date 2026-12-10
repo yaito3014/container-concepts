@@ -378,6 +378,37 @@ concept reversible_container = lenient::reversible_container<X> && container<X> 
 
 namespace detail {
 
+// The members of [container.alloc.reqmts] that the container requirements do not already state, where t is a possibly
+// const lvalue or a const rvalue, rv a non-const rvalue and m a non-const lvalue of the allocator type.
+template<class X>
+concept allocator_aware_members = std::same_as<typename X::allocator_type::value_type, typename X::value_type> && requires(X const& c) {
+  { c.get_allocator() } -> std::same_as<typename X::allocator_type>;
+  requires std::is_constructible_v<X, typename X::allocator_type&>;
+  requires std::is_constructible_v<X, X&, typename X::allocator_type&>;
+  requires std::is_constructible_v<X, X const&, typename X::allocator_type&>;
+  requires std::is_constructible_v<X, X const, typename X::allocator_type&>;
+  requires std::is_constructible_v<X, X, typename X::allocator_type&>;
+};
+
+}  // namespace detail
+
+namespace lenient {
+
+template<class X>
+concept allocator_aware_container = container<X> && detail::allocator_aware_members<X>;
+
+}  // namespace lenient
+
+inline namespace strict {
+
+// [container.alloc.reqmts].
+template<class X>
+concept allocator_aware_container = lenient::allocator_aware_container<X> && container<X>;
+
+}  // namespace strict
+
+namespace detail {
+
 // A Cpp17 input iterator and no more. [sequence.reqmts] lets i and j be any Cpp17 input iterators whose elements are
 // implicitly convertible to value_type; a prvalue of T converts to T whether or not T can be copied or moved.
 template<class T>
