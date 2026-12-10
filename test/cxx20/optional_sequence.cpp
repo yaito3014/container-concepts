@@ -24,6 +24,12 @@ namespace yk_container_concepts_test::optional_operations {
 
 namespace cc = yk::container_concepts;
 
+#if YK_CONTAINER_CONCEPTS_CPLUSPLUS > 202302L
+constexpr bool cxx26_wording = true;
+#else
+constexpr bool cxx26_wording = false;
+#endif
+
 #ifdef __cpp_lib_containers_ranges
 constexpr bool has_range_members = true;
 #else
@@ -58,6 +64,7 @@ enum flaw : unsigned long long {
   const_index_returns_reference = 1ull << 23,
   at_returns_value = 1ull << 24,
   const_at_returns_reference = 1ull << 25,
+  push_back_returns_reference = 1ull << 26,
 };
 
 constexpr bool has(unsigned long long flaws, flaw f) { return (flaws & f) != 0; }
@@ -101,9 +108,9 @@ struct sequence_operations {
   void push_front(T&&)
     requires (has(Flaws, push_front_without_move))
   = delete;
-  result_unless<Flaws, push_back_returns_bool, void, bool> push_back(T const&)
+  result_unless<Flaws, push_back_returns_reference, result_unless<Flaws, push_back_returns_bool, void, bool>, T&> push_back(T const&)
     requires (!has(Flaws, push_back_without_copy));
-  result_unless<Flaws, push_back_returns_bool, void, bool> push_back(T&&)
+  result_unless<Flaws, push_back_returns_reference, result_unless<Flaws, push_back_returns_bool, void, bool>, T&> push_back(T&&)
     requires (!has(Flaws, push_back_without_move));
   void push_back(T&&)
     requires (has(Flaws, push_back_without_move))
@@ -233,6 +240,10 @@ TEST_CASE("back_pushable_container")
   STATIC_REQUIRE(!cc::back_pushable_container<sequence_operations<int, push_back_returns_bool>>);
   STATIC_REQUIRE(!cc::back_pushable_container<sequence_operations<int, push_back_without_copy>>);
   STATIC_REQUIRE(!cc::back_pushable_container<sequence_operations<int, push_back_without_move>>);
+
+  // C++26 lists inplace_vector, whose push_back returns reference, as providing a.push_back(t), whose result it states as
+  // void.
+  STATIC_REQUIRE(cc::back_pushable_container<sequence_operations<int, push_back_returns_reference>> == cxx26_wording);
 }
 
 TEST_CASE("range_prependable_container")
@@ -319,6 +330,7 @@ TEST_CASE("inplace_vector and the optional operations")
   STATIC_REQUIRE(cc::front_accessible_container<X>);
   STATIC_REQUIRE(cc::back_accessible_container<X>);
   STATIC_REQUIRE(cc::back_emplaceable_container<X>);
+  STATIC_REQUIRE(cc::back_pushable_container<X>);
   STATIC_REQUIRE(cc::range_appendable_container<X>);
   STATIC_REQUIRE(cc::back_poppable_container<X>);
   STATIC_REQUIRE(cc::indexable_container<X>);
@@ -329,9 +341,5 @@ TEST_CASE("inplace_vector and the optional operations")
   STATIC_REQUIRE(!cc::front_pushable_container<X>);
   STATIC_REQUIRE(!cc::range_prependable_container<X>);
   STATIC_REQUIRE(!cc::front_poppable_container<X>);
-
-  // [inplace.vector.overview] declares push_back to return reference, while [sequence.reqmts] requires void of the
-  // inplace_vector it lists.
-  STATIC_REQUIRE(!cc::back_pushable_container<X>);
 }
 #endif

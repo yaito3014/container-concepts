@@ -523,13 +523,28 @@ concept front_pushable_container = requires(X& a, typename X::value_type& t, typ
   { a.push_front(std::move(rv)) } -> std::same_as<void>;
 };
 
+namespace detail {
+
+// C++26 states the result of a.push_back(t) as void, yet lists inplace_vector as providing it, whose push_back returns
+// reference ([inplace.vector.overview]). P0843R14, which added inplace_vector, had LEWG approve reference, so either is
+// accepted from C++26.
+template<class R, class X>
+concept push_back_result =
+#if YK_CONTAINER_CONCEPTS_CPLUSPLUS > 202302L
+    std::same_as<R, void> || std::same_as<R, typename X::reference>;
+#else
+    std::same_as<R, void>;
+#endif
+
+}  // namespace detail
+
 // a.push_back(t) and a.push_back(rv).
 template<class X>
 concept back_pushable_container = requires(X& a, typename X::value_type& t, typename X::value_type const& ct, typename X::value_type&& rv) {
-  { a.push_back(t) } -> std::same_as<void>;
-  { a.push_back(ct) } -> std::same_as<void>;
-  { a.push_back(std::move(ct)) } -> std::same_as<void>;
-  { a.push_back(std::move(rv)) } -> std::same_as<void>;
+  { a.push_back(t) } -> detail::push_back_result<X>;
+  { a.push_back(ct) } -> detail::push_back_result<X>;
+  { a.push_back(std::move(ct)) } -> detail::push_back_result<X>;
+  { a.push_back(std::move(rv)) } -> detail::push_back_result<X>;
 };
 
 // a.prepend_range(rg), for any container-compatible-range rg.
