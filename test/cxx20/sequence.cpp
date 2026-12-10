@@ -4,17 +4,33 @@
 
 #include <array>
 #include <cstddef>
+#include <deque>
+#include <forward_list>
 #include <initializer_list>
 #include <iterator>
+#include <list>
 #include <memory>
 #include <ranges>
+#include <set>
+#include <stack>
+#include <string>
 #include <type_traits>
 #include <vector>
 #include <version>
 
+#ifdef __cpp_lib_inplace_vector
+#  include <inplace_vector>
+#endif
+
 namespace yk_container_concepts_test {
 
 namespace cc = yk::container_concepts;
+
+#if YK_CONTAINER_CONCEPTS_CPLUSPLUS > 202002L
+constexpr bool cxx20_wording = false;
+#else
+constexpr bool cxx20_wording = true;
+#endif
 
 // Each flaw takes away one operation of minimal_sequence, narrows what it accepts, or changes its result.
 enum flaw : unsigned long long {
@@ -147,6 +163,9 @@ struct minimal_sequence {
   bool operator==(minimal_sequence const&) const;
 };
 
+template<unsigned long long Flaws>
+constexpr bool container_but_not_sequence = cc::container<minimal_sequence<int, Flaws>> && !cc::sequence_container<minimal_sequence<int, Flaws>>;
+
 // Constructible like a sequence container, but without iterators, like cp-library's fixed_capacity_vector.
 template<class T>
 struct iterator_less_sequence {
@@ -166,6 +185,18 @@ struct iterator_less_sequence {
   size_type size() const;
   bool empty() const;
 };
+
+template<cc::lenient::sequence_container C>
+constexpr int pick_sequence()
+{
+  return 1;
+}
+
+template<cc::sequence_container C>
+constexpr int pick_sequence()
+{
+  return 2;
+}
 
 }  // namespace yk_container_concepts_test
 
@@ -240,3 +271,112 @@ TEST_CASE("range_constructible_container")
   STATIC_REQUIRE(!cc::range_constructible_container<minimal_sequence<int, forward_ranges_only>>);
 }
 #endif
+
+TEST_CASE("sequence_container")
+{
+  STATIC_REQUIRE(cc::sequence_container<minimal_sequence<int>>);
+
+  // The archetypes for i, j and rg yield elements from which even a move-only T is constructible.
+  STATIC_REQUIRE(cc::sequence_container<minimal_sequence<std::unique_ptr<int>>>);
+
+  STATIC_REQUIRE(container_but_not_sequence<no_fill_constructor>);
+  STATIC_REQUIRE(container_but_not_sequence<no_iterator_constructor>);
+  STATIC_REQUIRE(container_but_not_sequence<forward_iterators_only>);
+  STATIC_REQUIRE(container_but_not_sequence<no_initializer_list_constructor>);
+  STATIC_REQUIRE(container_but_not_sequence<initializer_list_assignment_returns_void>);
+  STATIC_REQUIRE(container_but_not_sequence<no_emplace>);
+  STATIC_REQUIRE(container_but_not_sequence<emplace_rvalue_only>);
+  STATIC_REQUIRE(container_but_not_sequence<no_copy_insert>);
+  STATIC_REQUIRE(container_but_not_sequence<no_fill_insert>);
+  STATIC_REQUIRE(container_but_not_sequence<no_iterator_insert>);
+  STATIC_REQUIRE(container_but_not_sequence<no_initializer_list_insert>);
+  STATIC_REQUIRE(container_but_not_sequence<no_erase>);
+  STATIC_REQUIRE(container_but_not_sequence<no_range_erase>);
+  STATIC_REQUIRE(container_but_not_sequence<erase_returns_void>);
+  STATIC_REQUIRE(container_but_not_sequence<no_clear>);
+  STATIC_REQUIRE(container_but_not_sequence<no_iterator_assign>);
+  STATIC_REQUIRE(container_but_not_sequence<no_initializer_list_assign>);
+  STATIC_REQUIRE(container_but_not_sequence<no_fill_assign>);
+
+  STATIC_REQUIRE(container_but_not_sequence<emplace_returns_void>);
+  STATIC_REQUIRE(container_but_not_sequence<copy_insert_returns_void>);
+  STATIC_REQUIRE(container_but_not_sequence<move_insert_returns_void>);
+  STATIC_REQUIRE(container_but_not_sequence<fill_insert_returns_void>);
+  STATIC_REQUIRE(container_but_not_sequence<iterator_insert_returns_void>);
+  STATIC_REQUIRE(container_but_not_sequence<range_erase_returns_void>);
+  STATIC_REQUIRE(container_but_not_sequence<clear_returns_int>);
+  STATIC_REQUIRE(container_but_not_sequence<iterator_assign_returns_int>);
+  STATIC_REQUIRE(container_but_not_sequence<fill_assign_returns_int>);
+
+#ifdef __cpp_lib_containers_ranges
+  STATIC_REQUIRE(container_but_not_sequence<no_range_constructor>);
+  STATIC_REQUIRE(container_but_not_sequence<forward_ranges_only>);
+  STATIC_REQUIRE(container_but_not_sequence<no_insert_range>);
+  STATIC_REQUIRE(container_but_not_sequence<no_assign_range>);
+  STATIC_REQUIRE(container_but_not_sequence<insert_range_returns_void>);
+  STATIC_REQUIRE(container_but_not_sequence<assign_range_returns_int>);
+#endif
+
+  // C++20 requires a.insert(p, il) to be iterator and a.assign(il) to be void; C++23 only that they are equivalent to the
+  // iterator-pair forms.
+  STATIC_REQUIRE(cc::sequence_container<minimal_sequence<int, initializer_list_insert_returns_void>> == !cxx20_wording);
+  STATIC_REQUIRE(cc::sequence_container<minimal_sequence<int, initializer_list_assign_returns_int>> == !cxx20_wording);
+}
+
+TEST_CASE("the standard sequence containers are sequence containers")
+{
+  STATIC_REQUIRE(cc::sequence_container<std::vector<int>>);
+  STATIC_REQUIRE(cc::sequence_container<std::deque<int>>);
+  STATIC_REQUIRE(cc::sequence_container<std::list<int>>);
+#ifdef __cpp_lib_inplace_vector
+  STATIC_REQUIRE(cc::sequence_container<std::inplace_vector<int, 3>>);
+#endif
+
+  // A precondition on the element type is not a constraint: the expressions stay well-formed.
+  STATIC_REQUIRE(cc::sequence_container<std::vector<std::unique_ptr<int>>>);
+}
+
+TEST_CASE("what is not a sequence container")
+{
+  // [array.overview], [forward.list.overview]: these meet only some of the sequence container requirements.
+  STATIC_REQUIRE(!cc::sequence_container<std::array<int, 3>>);
+  STATIC_REQUIRE(!cc::sequence_container<std::forward_list<int>>);
+
+  // basic_string has no emplace.
+  STATIC_REQUIRE(cc::container<std::string>);
+  STATIC_REQUIRE(!cc::sequence_container<std::string>);
+
+  STATIC_REQUIRE(!cc::sequence_container<std::set<int>>);
+  STATIC_REQUIRE(!cc::sequence_container<std::stack<int>>);
+  STATIC_REQUIRE(!cc::sequence_container<iterator_less_sequence<int>>);
+  STATIC_REQUIRE(!cc::sequence_container<int>);
+
+  // [flat.set.overview] and the other flat container adaptors note that vector<bool> is not a sequence container.
+  STATIC_REQUIRE(!cc::sequence_container<std::vector<bool>>);
+}
+
+TEST_CASE("every strict sequence container is a lenient sequence container")
+{
+  STATIC_REQUIRE(cc::lenient::sequence_container<minimal_sequence<int>>);
+  STATIC_REQUIRE(cc::lenient::sequence_container<std::vector<int>>);
+  STATIC_REQUIRE(cc::lenient::sequence_container<std::deque<int>>);
+  STATIC_REQUIRE(cc::lenient::sequence_container<std::list<int>>);
+#ifdef __cpp_lib_inplace_vector
+  STATIC_REQUIRE(cc::lenient::sequence_container<std::inplace_vector<int, 3>>);
+#endif
+  STATIC_REQUIRE(cc::lenient::sequence_container<std::vector<std::unique_ptr<int>>>);
+}
+
+TEST_CASE("vector<bool> is a lenient sequence container")
+{
+  STATIC_REQUIRE(cc::lenient::sequence_container<std::vector<bool>>);
+  STATIC_REQUIRE(!cc::lenient::sequence_container<std::string>);
+  STATIC_REQUIRE(!cc::lenient::sequence_container<std::array<int, 3>>);
+}
+
+TEST_CASE("the strict sequence container concept subsumes the lenient one")
+{
+  STATIC_REQUIRE(cc::sequence_container<std::vector<int>> == cc::strict::sequence_container<std::vector<int>>);
+  STATIC_REQUIRE(pick_sequence<std::vector<int>>() == 2);
+  STATIC_REQUIRE(pick_sequence<std::vector<bool>>() == 1);
+}

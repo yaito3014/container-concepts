@@ -408,6 +408,77 @@ concept range_constructible_container =
     requires(detail::input_range_archetype<typename X::value_type>& rg, Args&&... args) { X(std::from_range, rg, std::forward<Args>(args)...); };
 #endif
 
+namespace detail {
+
+// The operations of [sequence.reqmts] other than construction, where t is an lvalue or a const rvalue, rv a non-const
+// rvalue, and args each of those.
+template<class X>
+concept sequence_modifiers =
+    requires(X& a, typename X::const_iterator p, typename X::const_iterator q, typename X::const_iterator q1, typename X::const_iterator q2,
+             typename X::size_type n, typename X::value_type& t, typename X::value_type const& ct, typename X::value_type&& rv,
+             std::initializer_list<typename X::value_type> il, cpp17_input_iterator_archetype<typename X::value_type> i,
+             cpp17_input_iterator_archetype<typename X::value_type> j) {
+      { a = il } -> std::same_as<X&>;
+      { a.emplace(p, t) } -> std::same_as<typename X::iterator>;
+      { a.emplace(p, ct) } -> std::same_as<typename X::iterator>;
+      { a.emplace(p, std::move(ct)) } -> std::same_as<typename X::iterator>;
+      { a.emplace(p, std::move(rv)) } -> std::same_as<typename X::iterator>;
+      { a.insert(p, t) } -> std::same_as<typename X::iterator>;
+      { a.insert(p, ct) } -> std::same_as<typename X::iterator>;
+      { a.insert(p, std::move(ct)) } -> std::same_as<typename X::iterator>;
+      { a.insert(p, std::move(rv)) } -> std::same_as<typename X::iterator>;
+      { a.insert(p, n, t) } -> std::same_as<typename X::iterator>;
+      { a.insert(p, n, ct) } -> std::same_as<typename X::iterator>;
+      { a.insert(p, n, std::move(ct)) } -> std::same_as<typename X::iterator>;
+      { a.insert(p, i, j) } -> std::same_as<typename X::iterator>;
+#if YK_CONTAINER_CONCEPTS_CPLUSPLUS > 202002L
+      a.insert(p, il);
+#else
+      { a.insert(p, il) } -> std::same_as<typename X::iterator>;
+#endif
+      { a.erase(q) } -> std::same_as<typename X::iterator>;
+      { a.erase(q1, q2) } -> std::same_as<typename X::iterator>;
+      { a.clear() } -> std::same_as<void>;
+      { a.assign(i, j) } -> std::same_as<void>;
+#if YK_CONTAINER_CONCEPTS_CPLUSPLUS > 202002L
+      a.assign(il);
+#else
+      { a.assign(il) } -> std::same_as<void>;
+#endif
+      { a.assign(n, t) } -> std::same_as<void>;
+      { a.assign(n, ct) } -> std::same_as<void>;
+      { a.assign(n, std::move(ct)) } -> std::same_as<void>;
+    }
+#ifdef __cpp_lib_containers_ranges
+    && requires(X& a, typename X::const_iterator p, input_range_archetype<typename X::value_type>& rg) {
+         { a.insert_range(p, rg) } -> std::same_as<typename X::iterator>;
+         { a.assign_range(rg) } -> std::same_as<void>;
+       }
+#endif
+    ;
+
+}  // namespace detail
+
+namespace lenient {
+
+template<class X>
+concept sequence_container =
+    container<X> && fill_constructible_container<X> && iterator_constructible_container<X> && initializer_list_constructible_container<X>
+#ifdef __cpp_lib_containers_ranges
+    && range_constructible_container<X>
+#endif
+    && detail::sequence_modifiers<X>;
+
+}  // namespace lenient
+
+inline namespace strict {
+
+// [sequence.reqmts].
+template<class X>
+concept sequence_container = lenient::sequence_container<X> && container<X>;
+
+}  // namespace strict
+
 }  // namespace yk::container_concepts
 
 #endif  // YK_CONTAINER_CONCEPTS_HPP
