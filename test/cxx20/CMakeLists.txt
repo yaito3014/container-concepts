@@ -1,1 +1,1 @@
-yk_container_concepts_add_test_suite(20 iterators.cpp container.cpp)
+yk_container_concepts_add_test_suite(20 iterators.cpp container.cpp sequence.cpp)
