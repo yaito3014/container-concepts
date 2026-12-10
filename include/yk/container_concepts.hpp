@@ -1,7 +1,334 @@
 #ifndef YK_CONTAINER_CONCEPTS_HPP
 #define YK_CONTAINER_CONCEPTS_HPP
 
+#include <compare>
+#include <concepts>
+#include <iterator>
+#include <limits>
+#include <type_traits>
+#include <utility>
+
+// The standard in use. MSVC keeps __cplusplus at 199711L unless /Zc:__cplusplus is given, so it is read from _MSVC_LANG there.
+#if defined(_MSVC_LANG) && _MSVC_LANG > __cplusplus
+#  define YK_CONTAINER_CONCEPTS_CPLUSPLUS _MSVC_LANG
+#else
+#  define YK_CONTAINER_CONCEPTS_CPLUSPLUS __cplusplus
+#endif
+
 namespace yk::container_concepts {
+
+namespace detail {
+
+template<class T>
+using with_reference = T&;
+
+template<class T>
+concept can_reference = requires { typename with_reference<T>; };
+
+// The exposition-only cpp17-*-iterator concepts of [iterator.traits]. They check only the syntax, which
+// std::istream_iterator also meets for a forward iterator.
+
+template<class I>
+concept cpp17_iterator_syntax = requires(I i) {
+  { *i } -> can_reference;
+  { ++i } -> std::same_as<I&>;
+  { *i++ } -> can_reference;
+} && std::copyable<I>;
+
+template<class I>
+concept cpp17_input_iterator_syntax = cpp17_iterator_syntax<I> && std::equality_comparable<I> && requires(I i) {
+  typename std::incrementable_traits<I>::difference_type;
+  typename std::indirectly_readable_traits<I>::value_type;
+  typename std::common_reference_t<std::iter_reference_t<I>&&, typename std::indirectly_readable_traits<I>::value_type&>;
+  typename std::common_reference_t<decltype(*i++)&&, typename std::indirectly_readable_traits<I>::value_type&>;
+  requires std::signed_integral<typename std::incrementable_traits<I>::difference_type>;
+};
+
+template<class I>
+concept cpp17_forward_iterator_syntax =
+    cpp17_input_iterator_syntax<I> && std::constructible_from<I> && std::is_reference_v<std::iter_reference_t<I>>
+    && std::same_as<std::remove_cvref_t<std::iter_reference_t<I>>, typename std::indirectly_readable_traits<I>::value_type> && requires(I i) {
+         { i++ } -> std::convertible_to<I const&>;
+         { *i++ } -> std::same_as<std::iter_reference_t<I>>;
+       };
+
+template<class I>
+concept cpp17_bidirectional_iterator_syntax = cpp17_forward_iterator_syntax<I> && requires(I i) {
+  { --i } -> std::same_as<I&>;
+  { i-- } -> std::convertible_to<I const&>;
+  { *i-- } -> std::same_as<std::iter_reference_t<I>>;
+};
+
+template<class I>
+concept cpp17_random_access_iterator_syntax =
+    cpp17_bidirectional_iterator_syntax<I> && std::totally_ordered<I> && requires(I i, typename std::incrementable_traits<I>::difference_type n) {
+      { i += n } -> std::same_as<I&>;
+      { i -= n } -> std::same_as<I&>;
+      { i + n } -> std::same_as<I>;
+      { n + i } -> std::same_as<I>;
+      { i - n } -> std::same_as<I>;
+      { i - i } -> std::same_as<decltype(n)>;
+      { i[n] } -> std::convertible_to<std::iter_reference_t<I>>;
+    };
+
+template<class I, class Tag>
+concept declares_iterator_category =
+    requires { typename std::iterator_traits<I>::iterator_category; } && std::derived_from<typename std::iterator_traits<I>::iterator_category, Tag>;
+
+}  // namespace detail
+
+// The Cpp17 iterator requirements, as far as syntax can tell. [iterator.traits] requires iterator_traits<I>::iterator_category
+// to be the iterator's category, so the category declared there is checked along with the syntax.
+
+template<class I>
+concept cpp17_iterator = detail::cpp17_iterator_syntax<I> && requires { typename std::iterator_traits<I>::iterator_category; };
+
+template<class I>
+concept cpp17_input_iterator = cpp17_iterator<I> && detail::cpp17_input_iterator_syntax<I> && detail::declares_iterator_category<I, std::input_iterator_tag>;
+
+template<class I>
+concept cpp17_forward_iterator =
+    cpp17_input_iterator<I> && detail::cpp17_forward_iterator_syntax<I> && detail::declares_iterator_category<I, std::forward_iterator_tag>;
+
+template<class I>
+concept cpp17_bidirectional_iterator =
+    cpp17_forward_iterator<I> && detail::cpp17_bidirectional_iterator_syntax<I> && detail::declares_iterator_category<I, std::bidirectional_iterator_tag>;
+
+template<class I>
+concept cpp17_random_access_iterator =
+    cpp17_bidirectional_iterator<I> && detail::cpp17_random_access_iterator_syntax<I> && detail::declares_iterator_category<I, std::random_access_iterator_tag>;
+
+// [container.reqmts] leaves unspecified what qualifies as an input iterator, beyond excluding integral types. Here it is
+// a type whose iterator_traits declare an input iterator category.
+template<class I>
+concept qualifies_as_input_iterator = detail::declares_iterator_category<I, std::input_iterator_tag>;
+
+namespace detail {
+
+// C++20 states these results as "convertible to bool"; C++23 states them as bool.
+template<class B>
+concept boolean_result =
+#if YK_CONTAINER_CONCEPTS_CPLUSPLUS > 202002L
+    std::same_as<B, bool>;
+#else
+    std::convertible_to<B, bool>;
+#endif
+
+// [basic.fundamental]: bool and the character types are integral types, but neither signed nor unsigned integer types.
+template<class T>
+concept character_type = std::same_as<std::remove_cv_t<T>, char> || std::same_as<std::remove_cv_t<T>, wchar_t>
+#ifdef __cpp_char8_t
+                         || std::same_as<std::remove_cv_t<T>, char8_t>
+#endif
+                         || std::same_as<std::remove_cv_t<T>, char16_t> || std::same_as<std::remove_cv_t<T>, char32_t>;
+
+template<class T>
+concept signed_integer_type = std::signed_integral<T> && !character_type<T>;
+
+template<class T>
+concept unsigned_integer_type = std::unsigned_integral<T> && !character_type<T> && !std::same_as<std::remove_cv_t<T>, bool>;
+
+}  // namespace detail
+
+// The building blocks of [container.reqmts] that do not depend on how iterators and references are checked. A type can
+// meet one without being a container.
+
+// c.size() and c.empty().
+template<class X>
+concept sized_container = requires(X& a, X const& c) {
+  typename X::size_type;
+  { a.size() } -> std::same_as<typename X::size_type>;
+  { c.size() } -> std::same_as<typename X::size_type>;
+  { a.empty() } -> detail::boolean_result;
+  { c.empty() } -> detail::boolean_result;
+};
+
+// c.max_size().
+template<class X>
+concept max_sized_container = requires(X& a, X const& c) {
+  typename X::size_type;
+  { a.max_size() } -> std::same_as<typename X::size_type>;
+  { c.max_size() } -> std::same_as<typename X::size_type>;
+};
+
+// Construction, assignment and destruction: X u;, X u = X();, X u(v);, X u = v;, X u(rv);, X u = rv;, t = v, t = rv and
+// a.~X(), where v is a possibly const lvalue or a const rvalue.
+template<class X>
+concept semiregular_container = requires(X& t, X& s, X const& v) {
+  requires std::is_destructible_v<X>;
+  ::new X;
+  X();
+  requires std::is_constructible_v<X, X&> && std::is_convertible_v<X&, X>;
+  requires std::is_constructible_v<X, X const&> && std::is_convertible_v<X const&, X>;
+  requires std::is_constructible_v<X, X const> && std::is_convertible_v<X const, X>;
+  requires std::is_constructible_v<X, X> && std::is_convertible_v<X, X>;
+  { t = s } -> std::same_as<X&>;
+  { t = v } -> std::same_as<X&>;
+  { t = std::move(v) } -> std::same_as<X&>;
+  { t = std::move(s) } -> std::same_as<X&>;
+};
+
+// c == b and c != b, where b and c are possibly const.
+template<class X>
+concept equality_comparable_container = requires(X& a, X const& c) {
+  { a == a } -> detail::boolean_result;
+  { a == c } -> detail::boolean_result;
+  { c == a } -> detail::boolean_result;
+  { c == c } -> detail::boolean_result;
+#if YK_CONTAINER_CONCEPTS_CPLUSPLUS > 202002L
+  a != a;
+  a != c;
+  c != a;
+  c != c;
+#else
+  { a != a } -> std::convertible_to<bool>;
+  { a != c } -> std::convertible_to<bool>;
+  { c != a } -> std::convertible_to<bool>;
+  { c != c } -> std::convertible_to<bool>;
+#endif
+};
+
+namespace detail::swap_lookup {
+
+// swap(t, s) is looked up as [swappable.requirements] specifies, with std::swap visible.
+using std::swap;
+
+template<class X>
+concept swap_is_valid = requires(X& t, X& s) { swap(t, s); };
+
+template<class X>
+concept swap_is_void = requires(X& t, X& s) {
+  { swap(t, s) } -> std::same_as<void>;
+};
+
+}  // namespace detail::swap_lookup
+
+// t.swap(s) and swap(t, s).
+template<class X>
+concept swappable_container =
+    requires(X& t, X& s) {
+      { t.swap(s) } -> std::same_as<void>;
+    }
+#if YK_CONTAINER_CONCEPTS_CPLUSPLUS > 202002L
+    && detail::swap_lookup::swap_is_valid<X>;
+#else
+    && detail::swap_lookup::swap_is_void<X>;
+#endif
+
+namespace detail {
+
+// The member types and iteration of [container.reqmts], apart from the iterator categories and the reference types.
+template<class X>
+concept container_iteration_common =
+    requires {
+      typename X::value_type;
+      typename X::reference;
+      typename X::const_reference;
+      typename X::iterator;
+      typename X::const_iterator;
+      typename X::difference_type;
+      typename X::size_type;
+    } && signed_integer_type<typename X::difference_type> && unsigned_integer_type<typename X::size_type>
+    && requires { requires std::cmp_greater_equal(std::numeric_limits<typename X::size_type>::max(), std::numeric_limits<typename X::difference_type>::max()); }
+    && std::same_as<typename X::difference_type, std::iter_difference_t<typename X::iterator>>
+    && std::same_as<typename X::difference_type, std::iter_difference_t<typename X::const_iterator>>
+    && std::convertible_to<typename X::iterator, typename X::const_iterator> && requires(X& a, X const& c) {
+         { a.begin() } -> std::same_as<typename X::iterator>;
+         { a.end() } -> std::same_as<typename X::iterator>;
+         { c.begin() } -> std::same_as<typename X::const_iterator>;
+         { c.end() } -> std::same_as<typename X::const_iterator>;
+         { a.cbegin() } -> std::same_as<typename X::const_iterator>;
+         { a.cend() } -> std::same_as<typename X::const_iterator>;
+         { c.cbegin() } -> std::same_as<typename X::const_iterator>;
+         { c.cend() } -> std::same_as<typename X::const_iterator>;
+       } && requires(typename X::iterator i, typename X::const_iterator j) {
+         // Either operand of an iterator comparison may be a const_iterator.
+         { i == j } -> std::convertible_to<bool>;
+         { j == i } -> std::convertible_to<bool>;
+         static_cast<bool>(i != j);
+         static_cast<bool>(j != i);
+       };
+
+// i <=> j and the mixed iterator and const_iterator forms of <, <=, >, >=, <=> and -, required of random access iterators.
+template<class X>
+concept random_access_iterator_comparisons = requires(typename X::iterator i, typename X::const_iterator j) {
+  { i <=> i } -> std::same_as<std::strong_ordering>;
+  { i <=> j } -> std::same_as<std::strong_ordering>;
+  { j <=> i } -> std::same_as<std::strong_ordering>;
+  { j <=> j } -> std::same_as<std::strong_ordering>;
+  static_cast<bool>(i < j);
+  static_cast<bool>(j < i);
+  static_cast<bool>(i <= j);
+  static_cast<bool>(j <= i);
+  static_cast<bool>(i > j);
+  static_cast<bool>(j > i);
+  static_cast<bool>(i >= j);
+  static_cast<bool>(j >= i);
+  { i - j } -> std::same_as<typename X::difference_type>;
+  { j - i } -> std::same_as<typename X::difference_type>;
+};
+
+template<class X>
+concept strict_iteration_requirements =
+    std::same_as<typename X::reference, typename X::value_type&> && std::same_as<typename X::const_reference, typename X::value_type const&>
+    && cpp17_forward_iterator<typename X::iterator> && std::same_as<std::iter_value_t<typename X::iterator>, typename X::value_type>
+    && cpp17_forward_iterator<typename X::const_iterator>
+    && std::same_as<std::iter_value_t<typename X::const_iterator>, typename X::value_type>
+    // [forward.iterators]: the reference type of a constant iterator is const T&.
+    && std::same_as<std::iter_reference_t<typename X::const_iterator>, typename X::value_type const&>
+    && (!cpp17_random_access_iterator<typename X::iterator> || random_access_iterator_comparisons<X>);
+
+// The C++20 iterator concepts in place of the Cpp17 ones, so that iterators may yield proxy references, which reference
+// and const_reference may then be.
+template<class X>
+concept relaxed_iteration_requirements =
+    (std::same_as<typename X::reference, typename X::value_type&> || std::same_as<typename X::reference, std::iter_reference_t<typename X::iterator>>)
+    && (std::same_as<typename X::const_reference, typename X::value_type const&>
+        || std::same_as<typename X::const_reference, std::iter_reference_t<typename X::const_iterator>>)
+    && std::forward_iterator<typename X::iterator> && std::same_as<std::iter_value_t<typename X::iterator>, typename X::value_type>
+    && std::forward_iterator<typename X::const_iterator> && std::same_as<std::iter_value_t<typename X::const_iterator>, typename X::value_type>
+    && !std::indirectly_writable<typename X::const_iterator, typename X::value_type const&>
+    && !std::indirectly_writable<typename X::const_iterator, typename X::value_type&&>
+    && (!std::random_access_iterator<typename X::iterator> || random_access_iterator_comparisons<X>);
+
+// Each is a single atomic constraint, so that the strict concepts subsume the lenient ones without expanding their
+// disjunction into every combination of the constraints on both sides.
+
+template<class X>
+concept strict_iteration = requires { requires strict_iteration_requirements<X>; };
+
+template<class X>
+concept relaxed_iteration = requires { requires relaxed_iteration_requirements<X>; };
+
+}  // namespace detail
+
+// The concepts below accept proxy references, with the C++20 iterator concepts in place of the Cpp17 ones; whatever meets
+// the strict counterpart meets these too.
+namespace lenient {
+
+template<class X>
+concept iterable_container = detail::container_iteration_common<X> && (detail::strict_iteration<X> || detail::relaxed_iteration<X>);
+
+template<class X>
+concept container = iterable_container<X> && semiregular_container<X> && equality_comparable_container<X> && swappable_container<X> && sized_container<X>
+                    && max_sized_container<X>;
+
+}  // namespace lenient
+
+// The requirements as the standard states them, which are the default. Each concept is its lenient counterpart plus the
+// requirements the lenient one relaxes, so it subsumes that counterpart.
+inline namespace strict {
+
+// The member types and iteration of [container.reqmts].
+template<class X>
+concept iterable_container = lenient::iterable_container<X> && detail::strict_iteration<X>;
+
+// [container.reqmts].
+template<class X>
+concept container = lenient::container<X> && iterable_container<X>;
+
+}  // namespace strict
+
 }  // namespace yk::container_concepts
 
 #endif  // YK_CONTAINER_CONCEPTS_HPP
