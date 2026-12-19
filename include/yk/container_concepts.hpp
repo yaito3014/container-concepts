@@ -775,6 +775,10 @@ concept associative_member_types =
         || (!std::indirectly_writable<typename X::iterator, typename X::value_type const&>
             && !std::indirectly_writable<typename X::iterator, typename X::value_type&&>));
 
+// [forward.iterators]: the reference type of a constant iterator, such as the iterator of a set, is const T&.
+template<class X>
+concept cpp17_constant_set_iterator = has_mapped_type<X> || std::same_as<std::iter_reference_t<typename X::iterator>, typename X::value_type const&>;
+
 // The constructors of [associative.reqmts], where c is a possibly const key_compare.
 template<class X>
 concept associative_constructors =
@@ -896,7 +900,8 @@ inline namespace strict {
 
 // [associative.reqmts], with keys of key_type.
 template<class X>
-concept associative_container = lenient::associative_container<X> && allocator_aware_container<X> && detail::cpp17_bidirectional_iteration<X>;
+concept associative_container =
+    lenient::associative_container<X> && allocator_aware_container<X> && detail::cpp17_bidirectional_iteration<X> && detail::cpp17_constant_set_iterator<X>;
 
 // An associative container that supports unique keys, such as set and map.
 template<class X>

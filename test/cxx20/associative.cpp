@@ -526,6 +526,15 @@ using minimal_set = minimal_associative<int, void, true, F>;
 template<flaw F = none>
 using minimal_multiset = minimal_associative<int, void, false, F>;
 
+// Not assignable, so only its reference type tells whether an iterator to it is constant.
+struct unassignable_key {
+  int const id;
+  int payload;
+
+  friend bool operator<(unassignable_key const&, unassignable_key const&);
+  friend bool operator==(unassignable_key const&, unassignable_key const&);
+};
+
 // X is still an allocator-aware container, so only the associative container requirements reject it.
 template<class X>
 constexpr bool rejected = cc::allocator_aware_container<X> && !cc::lenient::associative_container<X> && !cc::associative_container<X>;
@@ -610,6 +619,11 @@ TEST_CASE("associative_container: member types and iterators")
   STATIC_REQUIRE(rejected<minimal_map<value_compare_not_predicate>>);
   STATIC_REQUIRE(rejected<minimal_map<forward_iterators>>);
   STATIC_REQUIRE(rejected<minimal_set<mutable_iterators>>);
+
+  // The iterators of a set are constant iterators, whose reference type is const T& by [forward.iterators].
+  STATIC_REQUIRE(cc::associative_container<minimal_associative<unassignable_key, void, true>>);
+  STATIC_REQUIRE(cc::lenient::associative_container<minimal_associative<unassignable_key, void, true, mutable_iterators>>);
+  STATIC_REQUIRE(!cc::associative_container<minimal_associative<unassignable_key, void, true, mutable_iterators>>);
 
   // A std::bidirectional_iterator whose iterator_category is a forward iterator's.
   STATIC_REQUIRE(cc::container<minimal_map<bidirectional_concept_iterators>>);
